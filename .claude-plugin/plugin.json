@@ -1,0 +1,6 @@
+{
+  "name": "model-advisor",
+  "version": "0.1.0",
+  "description": "Suggests the best Claude model and effort for the prompt you are typing. It only suggests; you switch yourself.",
+  "types": "./types/index.d.ts"
+}
