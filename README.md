@@ -10,7 +10,7 @@ A Claude Code mod that suggests the best model and effort for the prompt you're 
 
 ## Set it up
 
-1. Open `hooks/register.tsx` and edit `ABOUT_YOU` near the top: one or two sentences about you and your work. This is what makes the suggestions fit you.
+1. Optional: open `hooks/register.tsx` and edit `ABOUT_YOU` near the top with one or two sentences about you and your work. This makes the suggestions fit you better. The mod works without it.
 2. Add the folder as a plugin marketplace and install it:
 
 ```

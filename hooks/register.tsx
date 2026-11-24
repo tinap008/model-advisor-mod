@@ -59,9 +59,10 @@ export function decide(r: Rec, warmModel: string, last: Chat | null): Advice {
   return { kind: 'effort', pick: stay, note: why }
 }
 
-// EDIT THIS: one or two sentences about you and the work you use Claude for.
-// The more specific it is, the better the model and effort suggestions fit.
-const ABOUT_YOU = `Describe yourself and the work you use Claude for here, for example: a freelance designer who uses Claude for client emails, proposals, spreadsheets and small code projects.`
+// OPTIONAL: replace the text below with one or two sentences about you and the work you use
+// Claude for (for example: "a freelance designer who uses Claude for client emails and proposals").
+// The more specific it is, the better the suggestions fit you. Left as is, the mod still works.
+const ABOUT_YOU = `a general Claude Code user (no details provided), so judge only from the prompt itself.`
 
 const SYSTEM = `You pick the Claude model and reasoning effort for a prompt someone is about to send to Claude Code. About them: ${ABOUT_YOU}
 
