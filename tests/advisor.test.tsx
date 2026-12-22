@@ -22,8 +22,8 @@ async function drain(stream: AsyncIterable<unknown>) {
 
 const DRAFT = 'Write a short email to a customer about their delivery date'
 const REC = {
-  model: 'claude-sonnet-5-5',
-  label: 'Sonnet 5.5',
+  model: 'claude-sonnet-5-6',
+  label: 'Sonnet 5.6',
   effort: 'medium' as const,
   reason: 'short customer email',
   forText: DRAFT,
@@ -39,7 +39,7 @@ test('shows the suggestion as text only, and never changes the model you picked'
     version += 1
     return { value: { isSet: true as const, version } }
   })
-  on('session.model', () => ({ value: 'claude-opus-5-5' }))
+  on('session.model', () => ({ value: 'claude-opus-5-6' }))
   // A chat already under way, so the first-send check stays out of it.
   on('session.messages', () => ({ value: [{ role: 'user' as const, text: 'earlier', toolUses: [] }] }))
   on('prompt.submit', (_, e) => ({ text: e.text }))
@@ -53,19 +53,19 @@ test('shows the suggestion as text only, and never changes the model you picked'
   for (const surface of ['terminal', 'desktop'] as const) {
     const ui = await $.ui.mount({ ...BAND, surface })
     const row = await ui.find({ type: 'Text', text: /Suggested/ })
-    expect(row?.text).toContain('Sonnet 5.5 · medium')
+    expect(row?.text).toContain('Sonnet 5.6 · medium')
     expect(await ui.find({ type: 'Button' })).toBeUndefined()
     await ui.unmount()
   }
 
   await $.prompt.submit({ text: DRAFT, wait: false, origin: { kind: 'composer' } })
   expect(store.rec).toBeNull()
-  const step = { turnId: 't1', index: 0, model: 'claude-opus-5-5', effort: 'high', messageCount: 1 } as const
+  const step = { turnId: 't1', index: 0, model: 'claude-opus-5-6', effort: 'high', messageCount: 1 } as const
   await drain($.turn.step(step))
-  expect(sent[0]).toEqual({ model: 'claude-opus-5-5', effort: 'high' })
+  expect(sent[0]).toEqual({ model: 'claude-opus-5-6', effort: 'high' })
 })
 
-const OPUS = 'claude-opus-5-5'
+const OPUS = 'claude-opus-5-6'
 const SONNET_REC = { ...REC }
 const FABLE_REC = { ...REC, model: 'claude-fable-5-2', label: 'Fable 5.2', effort: 'high' as const }
 
@@ -76,28 +76,50 @@ test('a new chat switches to the cheaper model', () => {
 test('a short chat under way never switches down', () => {
   const a = decide(SONNET_REC, OPUS, { model: OPUS, effort: 'high', tokens: 8000 })
   expect(a.kind).toBe('effort')
-  expect(a.pick).toEqual({ model: OPUS, label: 'Opus 5.5', effort: 'medium' })
+  expect(a.pick).toEqual({ model: OPUS, label: 'Opus 5.6', effort: 'medium' })
 })
 
 test('a chat under way never suggests a cheaper model, however long', () => {
   const a = decide(SONNET_REC, OPUS, { model: OPUS, effort: 'high', tokens: 60000 })
   expect(a.kind).toBe('effort')
-  expect(a.pick).toEqual({ model: OPUS, label: 'Opus 5.5', effort: 'medium' })
+  expect(a.pick).toEqual({ model: OPUS, label: 'Opus 5.6', effort: 'medium' })
 })
 
 test('a chat under way still suggests an effort change on the same model', () => {
-  const opusRec = { ...REC, model: OPUS, label: 'Opus 5.5', effort: 'low' as const }
+  const opusRec = { ...REC, model: OPUS, label: 'Opus 5.6', effort: 'low' as const }
   const a = decide(opusRec, OPUS, { model: OPUS, effort: 'high', tokens: 60000 })
   expect(a.kind).toBe('effort')
-  expect(a.pick).toEqual({ model: OPUS, label: 'Opus 5.5', effort: 'low' })
+  expect(a.pick).toEqual({ model: OPUS, label: 'Opus 5.6', effort: 'low' })
 })
 
 test('a long chat still switches up when the task needs a stronger model', () => {
   expect(decide(FABLE_REC, OPUS, { model: OPUS, effort: 'medium', tokens: 60000 }).kind).toBe('switch')
 })
 
+const OLD_OPUS = 'claude-opus-5-5'
+
+test('a new chat on an older version is offered the newer one', () => {
+  const opusRec = { ...REC, model: OPUS, label: 'Opus 5.6' }
+  const a = decide(opusRec, OLD_OPUS, null)
+  expect(a.kind).toBe('switch')
+  expect(a.pick.model).toBe(OPUS)
+  expect(firstSendNote(opusRec, OLD_OPUS, 'medium')).toContain('keep Opus 5.5 · medium')
+  // A bare name or a long-context id is the current version, so nothing to offer.
+  expect(firstSendNote(opusRec, 'opus', 'medium')).toBeNull()
+  expect(firstSendNote(opusRec, 'claude-opus-5-6[1m]', 'medium')).toBeNull()
+  expect(firstSendNote({ ...opusRec, model: 'claude-haiku-5-5' }, 'claude-haiku-4-5-20251001', 'medium')).toContain('keep Haiku 4.5')
+  expect(firstSendNote(opusRec, 'claude-opus-4-20250514', 'medium')).toContain('keep Opus 4 ')
+})
+
+test('a chat under way on an older version keeps it, under its real name', () => {
+  const opusRec = { ...REC, model: OPUS, label: 'Opus 5.6', effort: 'low' as const }
+  const a = decide(opusRec, OLD_OPUS, { model: OLD_OPUS, effort: 'high', tokens: 60000 })
+  expect(a.kind).toBe('effort')
+  expect(a.pick).toEqual({ model: OLD_OPUS, label: 'Opus 5.5', effort: 'low' })
+})
+
 test('no button when the current setting already fits', () => {
-  const opusRec = { ...REC, model: OPUS, label: 'Opus 5.5' }
+  const opusRec = { ...REC, model: OPUS, label: 'Opus 5.6' }
   expect(decide(opusRec, OPUS, { model: OPUS, effort: 'medium', tokens: 60000 }).kind).toBe('fits')
   expect(decide(SONNET_REC, OPUS, { model: OPUS, effort: 'medium', tokens: 8000 }).kind).toBe('fits')
 })
@@ -111,7 +133,7 @@ test('first message: holds it once when another model suits it, then lets it thr
     store[e.key] = e.value
     return { value: { isSet: true as const, version: 2 } }
   })
-  on('session.model', () => ({ value: 'claude-opus-5-5' }))
+  on('session.model', () => ({ value: 'claude-opus-5-6' }))
   on('session.messages', () => ({ value: [] }))
   on('model.complete', () => ({
     value: {
@@ -133,8 +155,8 @@ test('first message: holds it once when another model suits it, then lets it thr
 
   const first = await $.prompt.submit({ text: DRAFT, wait: false, origin: { kind: 'composer' } })
   expect(sent).toBe(0)
-  expect('drop' in first && first.drop).toContain('Suggested: Sonnet 5.5 · medium')
-  expect('drop' in first && first.drop).toContain('keep Opus 5.5 · high')
+  expect('drop' in first && first.drop).toContain('Suggested: Sonnet 5.6 · medium')
+  expect('drop' in first && first.drop).toContain('keep Opus 5.6 · high')
   await clock.advance(200)
   expect(filled).toEqual([DRAFT])
 
@@ -144,9 +166,9 @@ test('first message: holds it once when another model suits it, then lets it thr
 })
 
 test('first message: no hold when the picker already matches', () => {
-  expect(firstSendNote(SONNET_REC, 'claude-sonnet-5-5', 'medium')).toBeNull()
-  expect(firstSendNote(SONNET_REC, 'claude-sonnet-5-5', undefined)).toBeNull()
-  expect(firstSendNote(SONNET_REC, 'claude-sonnet-5-5', 'high')).toContain('keep Sonnet 5.5 · high')
+  expect(firstSendNote(SONNET_REC, 'claude-sonnet-5-6', 'medium')).toBeNull()
+  expect(firstSendNote(SONNET_REC, 'claude-sonnet-5-6', undefined)).toBeNull()
+  expect(firstSendNote(SONNET_REC, 'claude-sonnet-5-6', 'high')).toContain('keep Sonnet 5.6 · high')
 })
 
 test('first message: a scheduled task is never held', async ($, on) => {
@@ -166,9 +188,9 @@ test('first message: a scheduled task is never held', async ($, on) => {
 test('free rules pick a model and effort from the words, with no model call', () => {
   const pick = (t: string) => { const r = ruleSuggest(t); return `${r.label} ${r.effort}` }
   expect(pick('reword this so it sounds friendlier')).toBe('Haiku 5.5 low')
-  expect(pick('write a newsletter about our Black Friday reformer sale for next week')).toBe('Sonnet 5.5 low')
-  expect(pick('review the Google Ads campaigns and tell me which bids to change')).toBe('Opus 5.5 medium')
-  expect(pick('carefully review last month\'s profit by product')).toBe('Opus 5.5 high')
+  expect(pick('write a newsletter about our Black Friday reformer sale for next week')).toBe('Sonnet 5.6 low')
+  expect(pick('review the Google Ads campaigns and tell me which bids to change')).toBe('Opus 5.6 medium')
+  expect(pick('carefully review last month\'s profit by product')).toBe('Opus 5.6 high')
   expect(pick('rebuild the whole Meta account structure for 2027')).toBe('Fable 5.2 high')
   expect(pick('ok thanks, that looks right to me')).toBe('Haiku 5.5 low')
 })
@@ -178,7 +200,7 @@ test('logs the tokens each Haiku check uses, for the Monday note', async ($, on)
   mock.env(on, { HOME: '/Users/test', CLAUDE_CODE_SESSION_ATTENDED: '1', CLAUDE_EFFORT: 'high' })
   on('state.get', () => ({ value: { value: null, version: 1 } }))
   on('state.set', () => ({ value: { isSet: true as const, version: 2 } }))
-  on('session.model', () => ({ value: 'claude-opus-5-5' }))
+  on('session.model', () => ({ value: 'claude-opus-5-6' }))
   on('session.messages', () => ({ value: [] }))
   on('session.id', () => ({ value: 's1' }))
   on('model.complete', () => ({

@@ -14,8 +14,8 @@ const MIN_CHARS = 20
 
 const MODELS: Record<string, { id: string; label: string }> = {
   haiku: { id: 'claude-haiku-5-5', label: 'Haiku 5.5' },
-  sonnet: { id: 'claude-sonnet-5-5', label: 'Sonnet 5.5' },
-  opus: { id: 'claude-opus-5-5', label: 'Opus 5.5' },
+  sonnet: { id: 'claude-sonnet-5-6', label: 'Sonnet 5.6' },
+  opus: { id: 'claude-opus-5-6', label: 'Opus 5.6' },
   fable: { id: 'claude-fable-5-2', label: 'Fable 5.2' },
 }
 const EFFORTS: readonly Effort[] = ['low', 'medium', 'high', 'xhigh', 'max']
@@ -26,9 +26,27 @@ function tierOf(model: string): number {
   return TIERS.findIndex(t => model.includes(t))
 }
 
+/** The version in a model id as [major, minor], or null for a bare name like "opus". */
+function versionOf(model: string): [number, number] | null {
+  const m = model.match(/(?:haiku|sonnet|opus|fable)-(\d+)(?:-(\d{1,2})(?!\d))?/)
+  return m ? [Number(m[1]), Number(m[2] ?? 0)] : null
+}
+
+/** True when the model is an earlier version of the one this mod suggests in its family. */
+function isOlder(model: string): boolean {
+  const current = versionOf(MODELS[TIERS[tierOf(model)] ?? '']?.id ?? '')
+  const v = versionOf(model)
+  if (!current || !v) return false
+  return v[0] < current[0] || (v[0] === current[0] && v[1] < current[1])
+}
+
+/** The name to show, with the version actually in use (an older chat may be on Opus 5.5). */
 function labelOf(model: string): string {
   const t = TIERS[tierOf(model)]
-  return (t && MODELS[t]?.label) || model
+  if (!t) return model
+  const v = versionOf(model)
+  if (!v) return MODELS[t]?.label ?? model
+  return `${t[0]!.toUpperCase()}${t.slice(1)} ${v[0]}${v[1] ? `.${v[1]}` : ''}`
 }
 
 /** What the row should offer: switch models, change effort only, or nothing. */
@@ -41,7 +59,8 @@ export type Advice =
  * Once a chat has a model, it never suggests a cheaper one: only a more capable
  * model (a switch), or a different effort on the same model. A switch re-reads the
  * chat from scratch, so an upgrade is offered only when the task needs it.
- * A new chat, with no earlier turns, may still suggest a cheaper model.
+ * A new chat, with no earlier turns, may still suggest a cheaper model, or the newer
+ * version of the same one (Opus 5.5 to Opus 5.6); a chat under way keeps its version.
  */
 export function decide(r: Rec, warmModel: string, last: Chat | null): Advice {
   const warm = { model: warmModel, label: labelOf(warmModel) }
@@ -50,7 +69,7 @@ export function decide(r: Rec, warmModel: string, last: Chat | null): Advice {
   const isUpgrade = tierOf(r.model) > tierOf(warmModel)
   const asked: Pick = { model: r.model, label: r.label, effort: r.effort }
   const newChat = !last || tokens === 0
-  if (!sameModel && (isUpgrade || newChat)) {
+  if ((!sameModel && (isUpgrade || newChat)) || (newChat && sameModel && isOlder(warmModel))) {
     return { kind: 'switch', pick: asked, note: r.reason }
   }
   const stay: Pick = { ...warm, effort: r.effort }
@@ -74,7 +93,7 @@ Models, cheapest to most capable:
 - opus: analysis and judgment. Reviews and recommendations, financial analysis, comparing data across several sources, planning, debugging, building or changing automations and mods, multi-step tasks.
 - fable: the hardest, highest-stakes or longest work. Full account rebuilds, big multi-part projects, deep research reports, anything where a wrong answer is costly and the reasoning is long.
 
-Effort: low (simple, clear), medium (normal), high (careful reasoning, several steps), xhigh (long, hard, many steps), max (rare: only the hardest problems).
+Effort: low (simple, clear), medium (normal, the usual starting point), high (careful reasoning, several steps), xhigh (long, hard, many steps), max (rare: only the hardest problems).
 
 Reply with JSON only, no other text:
 {"model":"haiku|sonnet|opus|fable","effort":"low|medium|high|xhigh|max","reason":"under 8 words, plain English, lowercase start"}`
@@ -210,7 +229,7 @@ export function ruleSuggest(text: string): Rec {
  * held for a switch, or null to let it go. Holding happens once per chat at most.
  */
 export function firstSendNote(r: Rec, model: string, effort: string | undefined): string | null {
-  const sameModel = tierOf(r.model) === tierOf(model)
+  const sameModel = tierOf(r.model) === tierOf(model) && !isOlder(model)
   const sameEffort = effort === undefined || effort === r.effort
   if (sameModel && sameEffort) return null
   const now = effort ? `${labelOf(model)} · ${effort}` : labelOf(model)
